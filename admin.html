@@ -49,49 +49,63 @@ input[type=number]{width:84px}
 <body>
 <aside><div class="logo">alma</div><small>DASHBOARD</small><div id="nav"></div></aside>
 <div style="min-width:0"><div class="tabs" id="tabs"></div><main id="main"></main></div>
+<script src="config.js"></script>
 <script>
-var ST=["New","Packed","Shipped","Delivered","Returned"],TABS=["Overview","Orders","Products"];
+var API=window.API||"",ST=["New","Packed","Shipped","Delivered","Returned"],TABS=["Overview","Orders","Products"];
 var P=[["Midnight chiffon","Shaded Chiffon",210,14],["Mocha chiffon","Shaded Chiffon",210,9],["Peach chiffon","Shaded Chiffon",210,4],["Sage chiffon","Shaded Chiffon",210,11],
 ["Greige crinkle","Crinkle Cotton",310,18],["Dark cafe crinkle","Crinkle Cotton",310,6],["Kashmir crinkle","Crinkle Cotton",310,3],["Olive crinkle","Crinkle Cotton",310,12],
 ["Black knit hood","Winter",260,8],["Wool fringe plum","Winter",290,5],["Under cap black","Essentials",119,40],["Solid modal nude","Essentials",172,22]].map(function(x,i){return{id:i,n:x[0],c:x[1],p:x[2],s:x[3]}});
 var NM=["Mariam","Nour","Salma","Hana","Yasmin","Farida","Jana","Malak","Laila","Dina","Rana","Aya"],CT=["Cairo","Giza","Alexandria","Mansoura","Tanta","Qalyubia"];
 function day(o){var d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-o);return d.toISOString().slice(0,10)}
-var O=[];for(var i=0;i<22;i++){var o=i%7,pk=P[(i*5+i%3)%P.length];O.push({id:1001+i,cu:NM[i%12],ct:CT[(i*7)%6],pid:pk.id,q:1+(i%4==0?1:0),st:i==9?"Returned":o<1?"New":o<2?"Packed":o<3?"Shipped":"Delivered",d:day(o)})}
-O.sort(function(a,b){return b.id-a.id});
-var S={t:0,f:"All",P:P,O:O};
-try{var sv=localStorage.getItem("alma-dash");if(sv)S=Object.assign(S,JSON.parse(sv))}catch(e){}
-function save(){try{localStorage.setItem("alma-dash",JSON.stringify({P:S.P,O:S.O}))}catch(e){}}
+var O=[];
+if(!API){for(var i=0;i<22;i++){var o=i%7,pk=P[(i*5+i%3)%P.length],q=1+(i%4==0?1:0);O.push({id:1001+i,cu:NM[i%12],ph:"",ct:CT[(i*7)%6],it:[{n:pk.n,c:pk.c,p:pk.p,q:q}],tot:pk.p*q,st:i==9?"Returned":o<1?"New":o<2?"Packed":o<3?"Shipped":"Delivered",d:day(o)})}O.sort(function(a,b){return b.id-a.id})}
+var S={t:0,f:"All",P:P,O:O,key:"",err:"",busy:false};
+try{var sv=JSON.parse(localStorage.getItem("alma-dash2")||"{}");if(sv.P)S.P=sv.P;if(sv.O&&!API)S.O=sv.O}catch(e){}
+try{S.key=sessionStorage.getItem("alma-key")||""}catch(e){}
+function save(){try{localStorage.setItem("alma-dash2",JSON.stringify({P:S.P,O:API?[]:S.O}))}catch(e){}}
+function $(i){return document.getElementById(i)}
 function pr(id){return S.P.filter(function(x){return x.id==id})[0]}
-function amt(o){return pr(o.pid).p*o.q}
-function egp(n){return "EGP "+n.toLocaleString("en-US")}
+function egp(n){return "EGP "+(+n||0).toLocaleString("en-US")}
 function live(){return S.O.filter(function(o){return o.st!="Returned"})}
-function overview(){var L=live(),rev=L.reduce(function(a,o){return a+amt(o)},0),low=S.P.filter(function(p){return p.s<=6}),nw=S.O.filter(function(o){return o.st=="New"}).length;
-var days=[],m=1;for(var i=6;i>=0;i--){var d=day(i),v=L.filter(function(o){return o.d==d}).reduce(function(a,o){return a+amt(o)},0);days.push([d.slice(5),v]);m=Math.max(m,v)}
+function post(b){if(!API)return;try{fetch(API,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain"},body:JSON.stringify(b)})}catch(e){}}
+function load(){if(!API||!S.key)return;fetch(API+"?key="+encodeURIComponent(S.key)).then(function(r){return r.json()}).then(function(j){
+if(j.error){S.key="";S.err="Wrong password.";try{sessionStorage.removeItem("alma-key")}catch(e){}}
+else{S.err="";S.O=j.orders.map(function(o){return{id:o.id,d:o.d,cu:o.cu,ph:o.ph,ct:o.ct,it:o.it||[],tot:+o.tot||0,st:o.st}}).sort(function(a,b){return b.id-a.id})}
+S.busy=false;draw()}).catch(function(){S.err="Could not reach the Google Sheet. Check the link in config.js.";draw()})}
+function note(){return (!API?'<p class="p low" style="margin-bottom:14px">Demo data. Connect your Google Sheet in config.js to see real orders.</p>':'')+(S.err?'<p class="low">'+S.err+'</p>':'')}
+function login(){return '<h1>Sign in</h1><p class="sub">Enter the dashboard password.</p><div class="p"><div class="form"><input id="pw" type="password" placeholder="Password" aria-label="Password"><button class="btn" data-a="login">Open</button></div><p class="low">'+S.err+'</p></div>'}
+function overview(){var L=live(),rev=L.reduce(function(a,o){return a+o.tot},0),low=S.P.filter(function(p){return p.s<=6}),nw=S.O.filter(function(o){return o.st=="New"}).length;
+var days=[],m=1;for(var i=6;i>=0;i--){var d=day(i),v=L.filter(function(o){return o.d==d}).reduce(function(a,o){return a+o.tot},0);days.push([d.slice(5),v]);m=Math.max(m,v)}
 var svg='<svg viewBox="0 0 420 190" width="100%" role="img" aria-label="Revenue for the last 7 days">'+days.map(function(x,i){var h=Math.round(x[1]/m*130);return '<rect x="'+(i*60+12)+'" y="'+(150-h)+'" width="38" height="'+h+'" rx="4" fill="#C9949A"/><text x="'+(i*60+31)+'" y="170" text-anchor="middle" fill="#a79aa0" font-size="11">'+x[0]+'</text><text x="'+(i*60+31)+'" y="'+(144-h)+'" text-anchor="middle" fill="#F5E6D3" font-size="10">'+(x[1]||"")+'</text>'}).join("")+'</svg>';
-var by={};L.forEach(function(o){var c=pr(o.pid).c;by[c]=(by[c]||0)+amt(o)});var mx=Math.max.apply(null,Object.values(by).concat([1]));
-var bars=Object.keys(by).sort(function(a,b){return by[b]-by[a]}).map(function(c){return '<div class="bar"><span>'+c+'</span><i style="width:'+Math.round(by[c]/mx*100)+'px"></i><span>'+egp(by[c])+'</span></div>'}).join("");
-return '<h1>Overview</h1><p class="sub">How the shop is doing right now.</p><div class="kpis"><div class="k"><span>Revenue</span><b>'+egp(rev)+'</b></div><div class="k"><span>Orders</span><b>'+L.length+'</b></div><div class="k"><span>Average order</span><b>'+egp(Math.round(rev/Math.max(L.length,1)))+'</b></div><div class="k"><span>To pack</span><b>'+nw+'</b></div></div>'
+var by={};L.forEach(function(o){o.it.forEach(function(x){by[x.c]=(by[x.c]||0)+x.p*x.q})});var mx=Math.max.apply(null,Object.values(by).concat([1]));
+var bars=Object.keys(by).sort(function(a,b){return by[b]-by[a]}).map(function(c){return '<div class="bar"><span>'+c+'</span><i style="width:'+Math.round(by[c]/mx*100)+'px"></i><span>'+egp(by[c])+'</span></div>'}).join("")||'<p class="sub">No orders yet.</p>';
+return '<h1>Overview</h1><p class="sub">How the shop is doing right now. <button class="mini" style="width:auto;padding:0 12px" data-a="refresh">Refresh</button></p>'+note()+'<div class="kpis"><div class="k"><span>Revenue</span><b>'+egp(rev)+'</b></div><div class="k"><span>Orders</span><b>'+L.length+'</b></div><div class="k"><span>Average order</span><b>'+egp(Math.round(rev/Math.max(L.length,1)))+'</b></div><div class="k"><span>To pack</span><b>'+nw+'</b></div></div>'
 +'<div class="two"><div class="p"><h2>Revenue, last 7 days</h2>'+svg+'</div><div class="p"><h2>By collection</h2>'+bars+'<h2 style="margin-top:18px">Low stock</h2>'+(low.length?low.map(function(p){return '<div class="bar"><span>'+p.n+'</span><span class="low">'+p.s+' left</span></div>'}).join(""):'<p class="sub">All products are well stocked.</p>')+'</div></div>'}
 function orders(){var L=S.O.filter(function(o){return S.f=="All"||o.st==S.f});
-return '<h1>Orders</h1><p class="sub">Add orders that come in on WhatsApp and track each one.</p><div class="p"><div class="form"><input id="cu" placeholder="Customer name" aria-label="Customer name"><select id="ci" aria-label="City">'+CT.map(function(c){return '<option>'+c+'</option>'}).join("")+'</select><select id="pp" aria-label="Product">'+S.P.map(function(p){return '<option value="'+p.id+'">'+p.n+'</option>'}).join("")+'</select><input id="qq" type="number" min="1" value="1" aria-label="Quantity"><button class="btn" data-a="add">Add order</button></div>'
-+'<div class="form"><label>Show <select id="fl">'+["All"].concat(ST).map(function(s){return '<option'+(s==S.f?' selected':'')+'>'+s+'</option>'}).join("")+'</select></label></div><div class="tw"><table><tr><th>#</th><th>Date</th><th>Customer</th><th>City</th><th>Item</th><th>Qty</th><th>Total</th><th>Status</th></tr>'
-+L.map(function(o){return '<tr><td>'+o.id+'</td><td>'+o.d+'</td><td>'+o.cu+'</td><td>'+o.ct+'</td><td>'+pr(o.pid).n+'</td><td>'+o.q+'</td><td>'+egp(amt(o))+'</td><td><select data-s="'+o.id+'" class="tag '+o.st+'" aria-label="Status of order '+o.id+'">'+ST.map(function(s){return '<option'+(s==o.st?' selected':'')+'>'+s+'</option>'}).join("")+'</select></td></tr>'}).join("")+'</table></div></div>'}
-function products(){return '<h1>Products</h1><p class="sub">Update stock and prices. Items with 6 or fewer left are flagged.</p><div class="p tw"><table><tr><th>Product</th><th>Collection</th><th>Price (EGP)</th><th>Stock</th></tr>'
+return '<h1>Orders</h1><p class="sub">Orders from the website appear here. You can also add one by hand.</p>'+note()+'<div class="p"><div class="form"><input id="cu" placeholder="Customer name" aria-label="Customer name"><input id="ph" placeholder="Phone" aria-label="Phone"><select id="ci" aria-label="City">'+CT.map(function(c){return '<option>'+c+'</option>'}).join("")+'</select><select id="pp" aria-label="Product">'+S.P.map(function(p){return '<option value="'+p.id+'">'+p.n+'</option>'}).join("")+'</select><input id="qq" type="number" min="1" value="1" aria-label="Quantity"><button class="btn" data-a="add">Add order</button></div>'
++'<div class="form"><label>Show <select id="fl">'+["All"].concat(ST).map(function(s){return '<option'+(s==S.f?' selected':'')+'>'+s+'</option>'}).join("")+'</select></label><button class="mini" style="width:auto;padding:0 12px" data-a="refresh">Refresh</button></div><div class="tw"><table><tr><th>#</th><th>Date</th><th>Customer</th><th>Phone</th><th>City</th><th>Items</th><th>Total</th><th>Status</th></tr>'
++L.map(function(o){return '<tr><td>'+o.id+'</td><td>'+o.d+'</td><td>'+o.cu+'</td><td>'+(o.ph||"")+'</td><td>'+o.ct+'</td><td>'+o.it.map(function(x){return x.n+" x"+x.q}).join(", ")+'</td><td>'+egp(o.tot)+'</td><td><select data-s="'+o.id+'" class="tag '+o.st+'" aria-label="Status of order '+o.id+'">'+ST.map(function(s){return '<option'+(s==o.st?' selected':'')+'>'+s+'</option>'}).join("")+'</select></td></tr>'}).join("")+'</table></div></div>'}
+function products(){return '<h1>Products</h1><p class="sub">Stock and prices are saved in this browser only. Items with 6 or fewer left are flagged.</p><div class="p tw"><table><tr><th>Product</th><th>Collection</th><th>Price (EGP)</th><th>Stock</th></tr>'
 +S.P.map(function(p){return '<tr><td>'+p.n+'</td><td>'+p.c+'</td><td><input type="number" min="0" value="'+p.p+'" data-p="'+p.id+'" aria-label="Price of '+p.n+'"></td><td><button class="mini" data-m="'+p.id+'" aria-label="Less stock">-</button> <b class="'+(p.s<=6?'low':'')+'" style="display:inline-block;min-width:28px;text-align:center">'+p.s+'</b> <button class="mini" data-pl="'+p.id+'" aria-label="More stock">+</button></td></tr>'}).join("")+'</table></div>'}
-function draw(){var h=[overview,orders,products][S.t]();document.getElementById("main").innerHTML=h;
-var t=TABS.map(function(x,i){return '<button role="tab" aria-selected="'+(i==S.t)+'" data-t="'+i+'">'+x+'</button>'}).join("");document.getElementById("nav").innerHTML=t;document.getElementById("tabs").innerHTML=t}
+function draw(){var h=API&&!S.key?login():[overview,orders,products][S.t]();$("main").innerHTML=h;
+var t=TABS.map(function(x,i){return '<button role="tab" aria-selected="'+(i==S.t)+'" data-t="'+i+'">'+x+'</button>'}).join("");$("nav").innerHTML=t;$("tabs").innerHTML=t}
 document.addEventListener("click",function(e){var b=e.target,d=b.dataset;
 if(d.t!==undefined){S.t=+d.t;draw()}
-if(d.a=="add"){var cu=document.getElementById("cu").value.trim();if(!cu){document.getElementById("cu").focus();return}
-var p=pr(document.getElementById("pp").value),q=Math.max(1,+document.getElementById("qq").value||1);p.s=Math.max(0,p.s-q);
-S.O.unshift({id:S.O.reduce(function(a,o){return Math.max(a,o.id)},1000)+1,cu:cu,ct:document.getElementById("ci").value,pid:p.id,q:q,st:"New",d:day(0)});save();draw()}
+if(d.a=="refresh")load();if(!API&&d.a=="refresh")draw();
+if(d.a=="login"){S.key=$("pw").value;try{sessionStorage.setItem("alma-key",S.key)}catch(x){}load()}
+if(d.a=="add"){var cu=$("cu").value.trim();if(!cu){$("cu").focus();return}
+var p=pr($("pp").value),q=Math.max(1,+$("qq").value||1),od={cu:cu,ph:$("ph").value.trim(),ct:$("ci").value,it:[{n:p.n,c:p.c,p:p.p,q:q}]};p.s=Math.max(0,p.s-q);
+if(API){post({action:"order",order:od});save();setTimeout(load,1500)}
+else{S.O.unshift({id:S.O.reduce(function(a,o){return Math.max(a,o.id)},1000)+1,cu:od.cu,ph:od.ph,ct:od.ct,it:od.it,tot:p.p*q,st:"New",d:day(0)});save();draw()}}
 if(d.m!==undefined){var a=pr(d.m);a.s=Math.max(0,a.s-1);save();draw()}
 if(d.pl!==undefined){pr(d.pl).s++;save();draw()}});
 document.addEventListener("change",function(e){var t=e.target,d=t.dataset;
 if(t.id=="fl"){S.f=t.value;draw()}
-if(d.s){S.O.filter(function(o){return o.id==d.s})[0].st=t.value;save();draw()}
+if(d.s){S.O.filter(function(o){return o.id==d.s})[0].st=t.value;post({action:"status",key:S.key,id:+d.s,st:t.value});save();draw()}
 if(d.p){pr(d.p).p=Math.max(0,+t.value||0);save();draw()}});
-draw();
+document.addEventListener("keydown",function(e){if(e.key=="Enter"&&e.target.id=="pw"){S.key=e.target.value;try{sessionStorage.setItem("alma-key",S.key)}catch(x){}load()}});
+setInterval(function(){var a=document.activeElement;if(API&&S.key&&!(a&&/INPUT|SELECT/.test(a.tagName)))load()},60000);
+draw();load();
 </script>
 </body>
 </html>
